@@ -1,0 +1,6 @@
+INFO Service started
+INFO User connected
+WARN Disk usage rising
+ERROR Failed to open file: config.yaml
+ERROR Failed to open file: config.yaml
+ERROR OutOfMemory at module X

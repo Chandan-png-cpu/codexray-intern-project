@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CodeXray Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background:#fafafa; }
+    .chart { width: 700px; height: 350px; }
+    .box { background:white; padding:20px; margin-bottom:20px; border-radius:10px; box-shadow:0 0 6px #ddd; }
+    input[type=number]{width:80px;}
+    button{padding:6px 12px; margin-left:10px;}
+  </style>
+</head>
+<body>
+  <h2>CodeXray - Metrics Dashboard</h2>
+
+  <div class="box">
+    <label>Session ID: <input id="session" style="width:400px"></label>
+    <button onclick="refresh()">Refresh</button>
+  </div>
+
+  <div class="box">
+    <h3>Configure Thresholds</h3>
+    <p>
+      CPU Limit (%): <input type="number" id="cpuLimit" min="1" max="100">
+      Memory Limit (%): <input type="number" id="memLimit" min="1" max="100">
+      <button onclick="saveThresholds()">Save</button>
+    </p>
+  </div>
+
+  <div class="box">
+    <h3>Recent Metrics</h3>
+    <canvas id="metricsChart" class="chart"></canvas>
+  </div>
+
+  <div class="box">
+    <h3>Recent Alerts</h3>
+    <ul id="alerts"></ul>
+  </div>
+
+<script>
+const API = location.origin
+
+function saveLocalThresholds(cpu, mem){
+  localStorage.setItem('cpuLimit', cpu)
+  localStorage.setItem('memLimit', mem)
+}
+
+function loadLocalThresholds(){
+  document.getElementById('cpuLimit').value = localStorage.getItem('cpuLimit') || 80
+  document.getElementById('memLimit').value = localStorage.getItem('memLimit') || 75
+}
+
+async function saveThresholds(){
+  const cpu = document.getElementById('cpuLimit').value
+  const mem = document.getElementById('memLimit').value
+  const session = document.getElementById('session').value.trim()
+  saveLocalThresholds(cpu, mem)
+
+  if(!session){ alert("Please enter session ID first."); return }
+  const r = await fetch(`${API}/config-thresholds`, {
+    method: 'POST',
+    headers: {
+      'Authorization': 'Bearer ' + session,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({cpu, memory: mem})
+  })
+  const data = await r.json()
+  if(r.ok) alert("Thresholds updated successfully!")
+  else alert("Error: " + (data.error || "Failed"))
+}
+
+async function fetchSummary(sessionId){
+  const headers = sessionId ? { "Authorization": "Bearer " + sessionId } : {}
+  const r = await fetch(`${API}/summary`, { headers })
+  if (!r.ok) {
+    const t = await r.json().catch(()=>({}))
+    alert("Failed to fetch summary: " + (t.error || r.status))
+    return null
+  }
+  return r.json()
+}
+
+let chart = null
+async function refresh(){
+  const session = document.getElementById('session').value.trim()
+  const data = await fetchSummary(session)
+  if (!data) return
+
+  const metrics = data.last_metrics || []
+  const labels = metrics.map(m => new Date(m.timestamp).toLocaleTimeString())
+  const cpu = metrics.map(m => m.cpu)
+  const mem = metrics.map(m => m.memory)
+  const ctx = document.getElementById('metricsChart').getContext('2d')
+
+  if(chart) chart.destroy()
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'CPU %', data: cpu, borderColor:'#f00', fill:false, tension:0.3 },
+        { label: 'Memory %', data: mem, borderColor:'#00f', fill:false, tension:0.3 }
+      ]
+    }
+  })
+
+  const alertsList = document.getElementById('alerts')
+  alertsList.innerHTML = ''
+  ;(data.recent_alerts || []).forEach(a => {
+    const li = document.createElement('li')
+    li.textContent = `${a.timestamp} - ${a.type}: ${a.message} (${a.value}%)`
+    alertsList.appendChild(li)
+  })
+}
+
+loadLocalThresholds()
+</script>
+</body>
+</html>
